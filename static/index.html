@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>8-Puzzle (A*)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; margin: 0; background:#f6f7fb; color:#222; }
+    .wrap { max-width: 560px; margin: 28px auto; padding: 0 14px; }
+    h1 { margin: 0 0 16px; font-size: 22px; }
+    .panel { background:#fff; border:1px solid #e6e6e6; border-radius:12px; padding:14px; }
+    .panel label { display:block; font-size:14px; margin-top:8px; }
+    .panel input { width:100%; padding:10px 12px; border:1px solid #ddd; border-radius:8px; font-size:16px; margin-top:4px; }
+    .buttons { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+    button { padding:10px 14px; border:0; border-radius:8px; background:#2563eb; color:#fff; font-weight:600; cursor:pointer; }
+    button:disabled { background:#9db5f8; cursor:not-allowed; }
+    #status { margin-top:8px; min-height:20px; font-size:14px; color:#333; }
+
+    .board {
+      width: 360px; height: 360px; margin:16px auto;
+      display:grid; gap:8px;
+      grid-template-columns:repeat(3,1fr);
+      grid-template-rows:repeat(3,1fr);
+    }
+    .cell {
+      display:grid; place-items:center;
+      font-size:28px; font-weight:700; color:#fff;
+      background:#4da6ff; border-radius:10px; user-select:none;
+    }
+    .blank { background:#e0e0e0; color:transparent; }
+    .hint { text-align:center; color:#666; font-size:13px; }
+    .small { font-size:12px; color:#666; margin-top:6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>8-Puzzle (A*)</h1>
+
+    <div class="panel">
+      <label>Start (9 digits, 0 = blank):</label>
+      <input id="start" value="724506831" maxlength="9" />
+      <label>Goal:</label>
+      <input id="goal" value="123456780" maxlength="9" />
+      <div class="buttons">
+        <button id="solveBtn">Solve</button>
+        <button id="playBtn" disabled>Play</button>
+        <button id="pauseBtn" disabled>Pause</button>
+        <button id="resetBtn" disabled>Reset</button>
+      </div>
+      <div id="status"></div>
+      <div class="small">Tip: must contain each digit 0–8 exactly once.</div>
+    </div>
+
+    <div class="board" id="board">
+      <div class="cell" id="c0"></div>
+      <div class="cell" id="c1"></div>
+      <div class="cell" id="c2"></div>
+      <div class="cell" id="c3"></div>
+      <div class="cell" id="c4"></div>
+      <div class="cell" id="c5"></div>
+      <div class="cell" id="c6"></div>
+      <div class="cell" id="c7"></div>
+      <div class="cell" id="c8"></div>
+    </div>
+
+    <p class="hint">Example start: <code>724506831</code></p>
+  </div>
+
+  <script>
+    const startInput = document.getElementById("start");
+    const goalInput  = document.getElementById("goal");
+    const solveBtn   = document.getElementById("solveBtn");
+    const playBtn    = document.getElementById("playBtn");
+    const pauseBtn   = document.getElementById("pauseBtn");
+    const resetBtn   = document.getElementById("resetBtn");
+    const statusMsg  = document.getElementById("status");
+    const cells = [...Array(9)].map((_, i) => document.getElementById("c"+i));
+
+    let states = [];
+    let idx = 0;
+    let timer = null;
+
+    function render(stateStr) {
+      for (let i = 0; i < 9; i++) {
+        const v = stateStr[i];
+        const el = cells[i];
+        el.textContent = (v === "0") ? "" : v;
+        el.classList.toggle("blank", v === "0");
+      }
+    }
+
+    function validateState(s) {
+      return /^[0-8]{9}$/.test(s) && new Set(s).size === 9;
+    }
+
+    async function solve() {
+      const start = startInput.value.trim();
+      const goal  = goalInput.value.trim();
+
+      if (!validateState(start) || !validateState(goal)) {
+        statusMsg.textContent = "Enter 9 unique digits (0–8). 0 is the blank.";
+        return;
+      }
+
+      statusMsg.textContent = "Solving…";
+      playBtn.disabled = pauseBtn.disabled = resetBtn.disabled = true;
+
+      try {
+        const res = await fetch(`/api/solve?start=${encodeURIComponent(start)}&goal=${encodeURIComponent(goal)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "server error");
+        states = data.states || [];
+        idx = 0;
+
+        if (!states.length) {
+          statusMsg.textContent = "No solution or invalid state.";
+          return;
+        }
+
+        render(states[0]);
+        statusMsg.textContent = `Solved in ${states.length - 1} moves. Click Play to animate.`;
+        playBtn.disabled = false;
+        resetBtn.disabled = false;
+      } catch (e) {
+        statusMsg.textContent = e.message;
+      }
+    }
+
+    function play() {
+      if (!states.length) return;
+      playBtn.disabled = true;
+      pauseBtn.disabled = false;
+
+      clearInterval(timer);
+      timer = setInterval(() => {
+        idx++;
+        if (idx >= states.length) {
+          clearInterval(timer);
+          pauseBtn.disabled = true;
+          playBtn.disabled = false;
+          return;
+        }
+        render(states[idx]);
+      }, 700);
+    }
+
+    function pause() {
+      clearInterval(timer);
+      pauseBtn.disabled = true;
+      playBtn.disabled = false;
+    }
+
+    function reset() {
+      clearInterval(timer);
+      idx = 0;
+      if (states.length) render(states[0]);
+      pauseBtn.disabled = true;
+      playBtn.disabled = states.length === 0;
+    }
+
+    solveBtn.addEventListener("click", solve);
+    playBtn.addEventListener("click", play);
+    pauseBtn.addEventListener("click", pause);
+    resetBtn.addEventListener("click", reset);
+
+    render("000000000");
+  </script>
+</body>
+</html>
+
+
+
